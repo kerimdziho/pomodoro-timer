@@ -1,0 +1,1118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pomodoro Timer</title>
+<meta name="description" content="A Pomodoro and custom study-loop timer with custom ringtones, notifications and drift-free timing. Single HTML file, no dependencies.">
+<meta name="theme-color" content="#0b0d11">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23f2a93b' stroke-width='5' stroke-dasharray='52 18' transform='rotate(-45 16 16)'/%3E%3C/svg%3E">
+<style>
+/* ---------- Animatable theme variables ---------- */
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #f2a93b; }
+@property --glow   { syntax: '<color>'; inherits: true; initial-value: rgba(242,169,59,.15); }
+
+:root {
+  --bg: #0b0d11;
+  --panel: #13161d;
+  --panel2: #1a1e27;
+  --line: #262b37;
+  --line2: #323848;
+  --text: #e8eaf0;
+  --muted: #8a92a6;
+  --danger: #f07070;
+  --focus: #f2a93b;
+  --break: #36cfb3;
+  --radius: 18px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  --accent: #f2a93b;
+  --glow: rgba(242,169,59,.15);
+  transition: --accent .9s ease, --glow .9s ease;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background:
+    radial-gradient(900px 600px at 20% -10%, var(--glow), transparent 60%),
+    radial-gradient(700px 500px at 110% 110%, var(--glow), transparent 60%);
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .4; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.app { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding: 20px 16px 40px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: .01em; font-size: 1.05rem; }
+.logo { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--accent); border-right-color: transparent; transform: rotate(-45deg); }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 430px); gap: 20px; align-items: start; }
+@media (max-width: 920px) { main { grid-template-columns: minmax(0, 1fr); } }
+
+.card {
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px;
+}
+.card h2 { margin: 0; font-size: .82rem; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); font-weight: 600; }
+.card-h { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; gap: 10px; }
+.muted { color: var(--muted); font-size: .85rem; }
+.side { display: grid; gap: 20px; min-width: 0; }
+.side > * { min-width: 0; }
+
+/* ---------- Buttons ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 11px;
+  padding: 9px 14px; transition: background .2s, border-color .2s, transform .1s;
+}
+.btn:hover:not(:disabled) { background: #222734; border-color: var(--line2); }
+.btn:active:not(:disabled) { transform: scale(.97); }
+.btn.sm { padding: 6px 11px; font-size: .85rem; border-radius: 9px; }
+.btn.ghost { background: transparent; }
+.btn.primary {
+  background: var(--accent); color: #111; border-color: transparent; font-weight: 650;
+  box-shadow: 0 8px 28px -10px var(--accent);
+}
+.btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.btn svg { width: 18px; height: 18px; }
+
+/* ---------- Timer ---------- */
+.timer-card { position: sticky; top: 20px; display: flex; flex-direction: column; align-items: center; padding: 28px 20px 22px; }
+@media (max-width: 920px) { .timer-card { position: static; } }
+.mode-pill {
+  font-size: .75rem; text-transform: uppercase; letter-spacing: .16em; font-weight: 700;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent);
+  padding: 5px 12px; border-radius: 999px;
+}
+.ring-wrap { position: relative; width: min(340px, 82vw); aspect-ratio: 1; margin: 18px 0 14px; }
+.ring { width: 100%; height: 100%; filter: drop-shadow(0 0 18px var(--glow)); }
+.ring .track { fill: none; stroke: var(--line); stroke-width: 7; }
+.ring .prog { fill: none; stroke: var(--accent); stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset .25s linear; }
+.ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 30px; }
+.block-name { font-size: 1.1rem; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clock {
+  font-size: clamp(2.1rem, 11vw, 3.4rem); font-weight: 300; letter-spacing: -.01em;
+  font-variant-numeric: tabular-nums; margin: 4px 0 2px; line-height: 1.1;
+}
+.clock.paused { opacity: .65; }
+.sub { font-size: .85rem; color: var(--muted); }
+
+.controls { display: flex; align-items: center; gap: 14px; margin: 6px 0 18px; }
+.icon-btn { width: 50px; height: 50px; border-radius: 50%; padding: 0; }
+.start-btn { min-width: 150px; height: 56px; border-radius: 999px; font-size: 1.05rem; }
+
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 460px; }
+.stat { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.stat .k { display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+.stat .v { display: block; font-weight: 600; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.stat .s { display: block; font-size: .78rem; color: var(--muted); margin-top: 1px; }
+.loopbar { width: 100%; max-width: 460px; height: 5px; background: var(--line); border-radius: 99px; margin: 16px 0 14px; overflow: hidden; }
+.loopbar > div { height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .3s linear; }
+
+.alarm-banner {
+  width: 100%; max-width: 460px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel2)); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 14px; padding: 12px 14px; margin-bottom: 16px; animation: pulse 1.6s ease-in-out infinite;
+}
+.alarm-banner[hidden] { display: none; }
+.alarm-banner span { font-size: .92rem; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 12%, transparent); } }
+
+/* ---------- Presets ---------- */
+.presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+
+/* ---------- Block list ---------- */
+.block-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; max-height: 52vh; overflow-y: auto; overflow-x: hidden; padding: 4px 2px; }
+.blk {
+  display: flex; align-items: center; gap: 8px; background: var(--panel2);
+  border: 1px solid var(--line); border-left: 3px solid var(--focus);
+  border-radius: 12px; padding: 9px 8px 9px 6px; transition: border-color .2s, background .2s;
+}
+.blk.break { border-left-color: var(--break); }
+.blk.current { background: color-mix(in srgb, var(--accent) 9%, var(--panel2)); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.blk.dragging { opacity: .4; }
+.blk.drop-before { box-shadow: 0 -3px 0 0 var(--accent); }
+.blk.drop-after { box-shadow: 0 3px 0 0 var(--accent); }
+.grip { cursor: grab; color: var(--muted); padding: 4px 2px; user-select: none; font-size: 1rem; line-height: 1; touch-action: none; }
+.blk-main { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.blk-top { display: flex; gap: 6px; align-items: center; }
+.blk-top input.lbl {
+  flex: 1; min-width: 0; background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 4px 6px; font-weight: 600;
+}
+.blk-top input.lbl:hover, .blk-top input.lbl:focus { border-color: var(--line2); background: var(--panel); outline: none; }
+select, .dur input {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 4px 6px;
+}
+select { font-size: .82rem; }
+.dur { display: flex; flex-wrap: wrap; gap: 6px 8px; padding-left: 6px; }
+.dur input::-webkit-inner-spin-button, .dur input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.dur.invalid input { border-color: var(--danger); }
+.dur label { display: flex; align-items: center; gap: 3px; color: var(--muted); font-size: .82rem; }
+.dur input { -moz-appearance: textfield; width: 3em; text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+.blk-act { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+.blk-act button {
+  width: 28px; height: 26px; padding: 0; border-radius: 7px; border: 1px solid transparent;
+  background: transparent; color: var(--muted); font-size: .75rem;
+}
+.blk-act button:hover:not(:disabled) { background: var(--panel); border-color: var(--line); color: var(--text); }
+.blk-act button.del:hover { color: var(--danger); }
+.empty { color: var(--muted); text-align: center; padding: 18px; border: 1px dashed var(--line2); border-radius: 12px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.row .btn { flex: 1; }
+
+/* ---------- Settings ---------- */
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
+.setting:first-of-type { border-top: 0; }
+.setting .lbl { font-size: .92rem; }
+.setting .hint { display: block; font-size: .78rem; color: var(--muted); }
+.switch { appearance: none; width: 42px; height: 24px; border-radius: 99px; background: var(--line2); position: relative; cursor: pointer; transition: background .2s; flex-shrink: 0; margin: 0; }
+.switch::before { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.switch:checked { background: var(--accent); }
+.switch:checked::before { transform: translateX(18px); }
+
+.seg { display: inline-flex; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+.seg label { position: relative; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg span { display: block; padding: 5px 11px; border-radius: 7px; font-size: .84rem; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.seg input:checked + span { background: var(--line2); color: var(--text); }
+.seg input:disabled + span { opacity: .35; cursor: not-allowed; }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); }
+.swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+
+.file-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.file-name { font-size: .82rem; color: var(--muted); max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+input[type=range] { accent-color: var(--accent); width: 150px; }
+.vol { display: flex; align-items: center; gap: 10px; }
+.vol output { width: 3em; text-align: right; font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; z-index: 10;
+  background: #20242f; border: 1px solid var(--line2); padding: 10px 16px; border-radius: 12px; font-size: .9rem;
+  transition: opacity .25s, transform .25s; pointer-events: none; max-width: calc(100vw - 32px);
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+footer.keys { text-align: center; color: var(--muted); font-size: .8rem; margin-top: 22px; }
+kbd { background: var(--panel2); border: 1px solid var(--line2); border-radius: 5px; padding: 1px 6px; font: .75rem ui-monospace, monospace; }
+
+@media (max-width: 480px) {
+  .card { padding: 16px; }
+  .stats { grid-template-columns: 1fr; }
+  .setting { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body data-mode="focus">
+<div class="app">
+  <header>
+    <div class="brand"><span class="logo" aria-hidden="true"></span>Pomodoro Timer</div>
+    <button id="notifBtn" class="btn sm ghost" type="button">🔔 Enable notifications</button>
+  </header>
+
+  <main>
+    <!-- ================= TIMER ================= -->
+    <section class="card timer-card" aria-label="Timer">
+      <div class="mode-pill" id="modePill">Focus</div>
+
+      <div class="ring-wrap">
+        <svg class="ring" viewBox="0 0 300 300" aria-hidden="true">
+          <circle class="track" cx="150" cy="150" r="136"/>
+          <circle class="prog" id="prog" cx="150" cy="150" r="136" transform="rotate(-90 150 150)"/>
+        </svg>
+        <div class="ring-center">
+          <div class="block-name" id="blockName">—</div>
+          <div class="clock" id="clock" role="timer" aria-live="off">00:00:00</div>
+          <div class="sub" id="blockMeta"></div>
+        </div>
+      </div>
+
+      <div class="alarm-banner" id="alarmBanner" hidden role="alert">
+        <span>🔔 <b id="alarmText">Block complete</b></span>
+        <button class="btn primary sm" id="dismissBtn" type="button">Dismiss / Next Block</button>
+      </div>
+
+      <div class="controls">
+        <button class="btn icon-btn" id="resetBlockBtn" type="button" title="Reset current block (R)" aria-label="Reset current block">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4v5h5"/></svg>
+        </button>
+        <button class="btn primary start-btn" id="startBtn" type="button">Start</button>
+        <button class="btn icon-btn" id="skipBtn" type="button" title="Skip to next block (N)" aria-label="Skip to next block">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5.5v13a1 1 0 0 0 1.5.86l10-6.5a1 1 0 0 0 0-1.72l-10-6.5A1 1 0 0 0 5 5.5z"/><rect x="17.5" y="5" width="2.5" height="14" rx="1"/></svg>
+        </button>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><span class="k">Up next</span><span class="v" id="upNext">—</span><span class="s" id="upNextDur"></span></div>
+        <div class="stat"><span class="k" id="totalLabel">Loop remaining</span><span class="v" id="totalRem">—</span><span class="s" id="endsAt"></span></div>
+      </div>
+      <div class="loopbar" title="Progress through the sequence"><div id="loopBar"></div></div>
+
+      <button class="btn sm ghost" id="resetLoopBtn" type="button">↺ Reset entire loop</button>
+    </section>
+
+    <!-- ================= SIDE ================= -->
+    <div class="side">
+      <section class="card" aria-label="Sequence builder">
+        <div class="card-h"><h2>Sequence</h2><span class="muted" id="seqTotal"></span></div>
+        <div class="presets">
+          <button class="btn sm" type="button" data-preset="classic">Classic 25/5</button>
+          <button class="btn sm" type="button" data-preset="long">Long Study Loop</button>
+          <button class="btn sm" type="button" data-preset="fifty">50/10</button>
+        </div>
+        <ol class="block-list" id="blockList"></ol>
+        <div class="row">
+          <button class="btn sm" id="addFocus" type="button">+ Focus block</button>
+          <button class="btn sm" id="addBreak" type="button">+ Break block</button>
+        </div>
+        <div style="margin-top:10px">
+          <label class="setting"><span class="lbl">Loop entire sequence<span class="hint">Repeat from the first block after the last one</span></span><input type="checkbox" class="switch" id="loopToggle"></label>
+          <label class="setting"><span class="lbl">Auto-start next block<span class="hint">Otherwise the timer waits for you</span></span><input type="checkbox" class="switch" id="autoToggle"></label>
+        </div>
+      </section>
+
+      <section class="card" aria-label="Alarm settings">
+        <div class="card-h"><h2>Alarm</h2></div>
+        <div class="setting">
+          <span class="lbl">Sound</span>
+          <div class="seg">
+            <label><input type="radio" name="sound" value="chime"><span>Built-in chime</span></label>
+            <label><input type="radio" name="sound" value="custom" id="soundCustom"><span>Custom</span></label>
+          </div>
+        </div>
+        <div class="setting">
+          <div class="file-row">
+            <label class="btn sm" for="fileInput">⤒ Upload custom ringtone</label>
+            <input type="file" id="fileInput" accept="audio/*" hidden>
+            <span class="file-name" id="fileName">No file chosen</span>
+            <button class="btn sm ghost" id="clearFile" type="button" hidden>Remove</button>
+          </div>
+        </div>
+        <div class="setting">
+          <span class="lbl">Volume</span>
+          <div class="vol"><input type="range" id="volume" min="0" max="1" step="0.01"><output id="volOut">70%</output></div>
+        </div>
+        <div class="setting">
+          <span class="lbl">Alarm plays</span>
+          <div class="seg">
+            <label><input type="radio" name="alarmMode" value="once"><span>Once</span></label>
+            <label><input type="radio" name="alarmMode" value="loop"><span>Until dismissed</span></label>
+          </div>
+        </div>
+        <div class="setting">
+          <span class="lbl">Preview</span>
+          <button class="btn sm" id="testBtn" type="button">▶ Test sound</button>
+        </div>
+      </section>
+
+      <section class="card" aria-label="Appearance">
+        <div class="card-h"><h2>Colors</h2></div>
+        <div class="setting">
+          <span class="lbl">Focus blocks</span>
+          <div class="seg">
+            <label><input type="radio" name="focusColor" value="amber"><span><i class="swatch" style="background:#f2a93b"></i>Amber</span></label>
+            <label><input type="radio" name="focusColor" value="indigo"><span><i class="swatch" style="background:#8f90f8"></i>Indigo</span></label>
+          </div>
+        </div>
+        <div class="setting">
+          <span class="lbl">Break blocks</span>
+          <div class="seg">
+            <label><input type="radio" name="breakColor" value="teal"><span><i class="swatch" style="background:#36cfb3"></i>Teal</span></label>
+            <label><input type="radio" name="breakColor" value="sage"><span><i class="swatch" style="background:#9cc49a"></i>Sage</span></label>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="keys"><kbd>Space</kbd> start / pause · <kbd>N</kbd> next block · <kbd>R</kbd> reset block · <kbd>Esc</kbd> dismiss alarm</footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+'use strict';
+
+/* =========================================================
+   Helpers & constants
+   ========================================================= */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const uid = () => Math.random().toString(36).slice(2, 10);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const LS_KEY = 'studyLoopTimer.v1';
+const RING_C = 2 * Math.PI * 136;
+
+const FOCUS_COLORS = {
+  amber:  { hex: '#f2a93b', glow: 'rgba(242,169,59,.15)' },
+  indigo: { hex: '#8f90f8', glow: 'rgba(129,132,248,.17)' },
+};
+const BREAK_COLORS = {
+  teal: { hex: '#36cfb3', glow: 'rgba(54,207,179,.14)' },
+  sage: { hex: '#9cc49a', glow: 'rgba(156,196,154,.14)' },
+};
+
+const mk = (label, type, h = 0, m = 0, s = 0) => ({ id: uid(), label, type, dur: h * 3600 + m * 60 + s });
+const PRESETS = {
+  classic: () => [
+    mk('Focus 1', 'focus', 0, 25), mk('Short Break', 'break', 0, 5),
+    mk('Focus 2', 'focus', 0, 25), mk('Short Break', 'break', 0, 5),
+    mk('Focus 3', 'focus', 0, 25), mk('Short Break', 'break', 0, 5),
+    mk('Focus 4', 'focus', 0, 25), mk('Long Break', 'break', 0, 15),
+  ],
+  long: () => [
+    mk('Deep Study', 'focus', 2), mk('Break', 'break', 0, 10),
+    mk('Study Block 2', 'focus', 1, 30), mk('Break', 'break', 0, 10),
+  ],
+  fifty: () => [mk('Deep Work', 'focus', 0, 50), mk('Break', 'break', 0, 10)],
+};
+
+function fmt(sec) {
+  sec = Math.max(0, Math.ceil(sec));
+  return `${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec % 3600 / 60))}:${pad(sec % 60)}`;
+}
+function fmtShort(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  const out = [];
+  if (h) out.push(h + 'h');
+  if (m) out.push(m + 'm');
+  if (s || !out.length) out.push(s + 's');
+  return out.join(' ');
+}
+
+/* =========================================================
+   State (settings + timer), persisted in localStorage
+   ========================================================= */
+const defaults = () => ({
+  blocks: PRESETS.long(), loop: true, autoStart: true,
+  volume: 0.7, alarmMode: 'once', sound: 'chime', customName: '',
+  focusColor: 'amber', breakColor: 'teal',
+});
+
+let saved = null;
+try { saved = JSON.parse(localStorage.getItem(LS_KEY)); } catch { saved = null; }
+
+const S = Object.assign(defaults(), saved && saved.settings ? saved.settings : {});
+S.blocks = Array.isArray(S.blocks)
+  ? S.blocks.filter(b => b && Number.isFinite(b.dur)).map(b => ({
+      id: String(b.id || uid()), label: String(b.label || 'Block').slice(0, 40),
+      type: b.type === 'break' ? 'break' : 'focus', dur: Math.max(1, Math.floor(b.dur)),
+    }))
+  : PRESETS.long();
+if (!FOCUS_COLORS[S.focusColor]) S.focusColor = 'amber';
+if (!BREAK_COLORS[S.breakColor]) S.breakColor = 'teal';
+S.volume = Math.min(1, Math.max(0, Number(S.volume) || 0));
+
+const T = { currentId: null, remaining: 0, running: false, endAt: 0, cycle: 1, complete: false };
+if (saved && saved.timer) Object.assign(T, saved.timer);
+if (!S.blocks.some(b => b.id === T.currentId)) {
+  T.currentId = S.blocks[0] ? S.blocks[0].id : null;
+  T.remaining = S.blocks[0] ? S.blocks[0].dur * 1000 : 0;
+  T.running = false;
+}
+if (!Number.isFinite(T.remaining) || T.remaining < 0) T.remaining = 0;
+
+function save() {
+  try {
+    const t = { ...T };
+    if (T.running) t.remaining = Math.max(0, T.endAt - Date.now());
+    localStorage.setItem(LS_KEY, JSON.stringify({ settings: S, timer: t }));
+  } catch { /* storage full or blocked — ignore */ }
+}
+let saveTimer;
+const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 300); };
+
+const idx = () => {
+  let i = S.blocks.findIndex(b => b.id === T.currentId);
+  if (i < 0 && S.blocks.length) {
+    i = 0; T.currentId = S.blocks[0].id; T.remaining = S.blocks[0].dur * 1000;
+  }
+  return i;
+};
+const cur = () => S.blocks[idx()];
+const liveRemaining = () => T.running ? Math.max(0, T.endAt - Date.now()) : T.remaining;
+
+/* =========================================================
+   DOM refs
+   ========================================================= */
+const els = {
+  clock: $('#clock'), blockName: $('#blockName'), blockMeta: $('#blockMeta'), modePill: $('#modePill'),
+  prog: $('#prog'), startBtn: $('#startBtn'), resetBlockBtn: $('#resetBlockBtn'), skipBtn: $('#skipBtn'),
+  resetLoopBtn: $('#resetLoopBtn'), upNext: $('#upNext'), upNextDur: $('#upNextDur'), totalRem: $('#totalRem'),
+  totalLabel: $('#totalLabel'), endsAt: $('#endsAt'), loopBar: $('#loopBar'), list: $('#blockList'),
+  seqTotal: $('#seqTotal'), loopToggle: $('#loopToggle'), autoToggle: $('#autoToggle'),
+  banner: $('#alarmBanner'), alarmText: $('#alarmText'), dismissBtn: $('#dismissBtn'),
+  fileInput: $('#fileInput'), fileName: $('#fileName'), clearFile: $('#clearFile'), soundCustom: $('#soundCustom'),
+  volume: $('#volume'), volOut: $('#volOut'), testBtn: $('#testBtn'), notifBtn: $('#notifBtn'), toast: $('#toast'),
+};
+els.prog.style.strokeDasharray = RING_C;
+els.prog.style.strokeDashoffset = RING_C;
+
+let toastTimer;
+function toast(msg) {
+  els.toast.textContent = msg;
+  els.toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2800);
+}
+
+/* =========================================================
+   Theme
+   ========================================================= */
+function applyTheme() {
+  const root = document.documentElement.style;
+  root.setProperty('--focus', FOCUS_COLORS[S.focusColor].hex);
+  root.setProperty('--break', BREAK_COLORS[S.breakColor].hex);
+  const c = document.body.dataset.mode === 'break' ? BREAK_COLORS[S.breakColor] : FOCUS_COLORS[S.focusColor];
+  document.body.style.setProperty('--accent', c.hex);
+  document.body.style.setProperty('--glow', c.glow);
+}
+
+/* =========================================================
+   Audio: built-in Web Audio chime + custom ringtone
+   ========================================================= */
+let actx = null, master = null, ringTimer = null, ringing = false, testing = false;
+const customAudio = new Audio();
+customAudio.preload = 'auto';
+let customURL = null;
+
+function ensureAudio() {
+  try {
+    if (!actx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      actx = new AC();
+      master = actx.createGain();
+      master.connect(actx.destination);
+    }
+    if (actx.state === 'suspended') actx.resume();
+    master.gain.value = S.volume;
+  } catch { /* audio unavailable */ }
+}
+
+// A soft bell: fundamental + gentle overtones with a long exponential decay
+function bell(freq, t, len) {
+  const g = actx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.26, t + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  g.connect(master);
+  [[1, 1], [2, 0.32], [3.01, 0.1], [4.2, 0.04]].forEach(([mul, amp]) => {
+    const o = actx.createOscillator();
+    const og = actx.createGain();
+    o.type = 'sine';
+    o.frequency.value = freq * mul;
+    og.gain.value = amp;
+    o.connect(og).connect(g);
+    o.start(t);
+    o.stop(t + len + 0.05);
+  });
+}
+function chime() {
+  ensureAudio();
+  if (!actx) return;
+  const t0 = actx.currentTime + 0.03;
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => bell(f, t0 + i * 0.17, 1.9));
+}
+
+function playChime(loop) {
+  chime();
+  if (loop) ringTimer = setInterval(chime, 2600);
+  else ringTimer = setTimeout(() => { ringing = false; onRingEnd(); }, 2500);
+}
+function playAlarm(loop = S.alarmMode === 'loop') {
+  stopAlarm();
+  ensureAudio();
+  ringing = true;
+  if (S.sound === 'custom' && customURL) {
+    customAudio.loop = loop;
+    customAudio.volume = S.volume;
+    try { customAudio.currentTime = 0; } catch {}
+    customAudio.play().catch(() => playChime(loop)); // fall back to the chime if playback is blocked
+  } else {
+    playChime(loop);
+  }
+  updateTestBtn();
+}
+function stopAlarm() {
+  clearInterval(ringTimer); clearTimeout(ringTimer); ringTimer = null;
+  try { customAudio.pause(); customAudio.currentTime = 0; } catch {}
+  ringing = false;
+  onRingEnd();
+}
+function onRingEnd() { testing = false; updateTestBtn(); }
+customAudio.addEventListener('ended', () => { if (!customAudio.loop) { ringing = false; onRingEnd(); } });
+
+function updateTestBtn() {
+  els.testBtn.textContent = ringing ? '■ Stop sound' : '▶ Test sound';
+}
+
+// IndexedDB storage for the custom ringtone (too large for localStorage)
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('studyLoopTimer', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('files');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function idbOp(mode, fn) {
+  const db = await idb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction('files', mode);
+    const req = fn(tx.objectStore('files'));
+    tx.oncomplete = () => res(req && req.result);
+    tx.onerror = () => rej(tx.error);
+  });
+}
+const idbPut = (k, v) => idbOp('readwrite', s => s.put(v, k));
+const idbGet = k => idbOp('readonly', s => s.get(k));
+const idbDel = k => idbOp('readwrite', s => s.delete(k));
+
+function setCustomBlob(blob) {
+  if (customURL) URL.revokeObjectURL(customURL);
+  customURL = URL.createObjectURL(blob);
+  customAudio.src = customURL;
+}
+
+/* =========================================================
+   Notifications
+   ========================================================= */
+const notifSupported = () => 'Notification' in window;
+function updateNotifBtn() {
+  const b = els.notifBtn;
+  if (!notifSupported()) { b.hidden = true; return; }
+  const p = Notification.permission;
+  b.disabled = p !== 'default';
+  b.textContent = p === 'granted' ? '🔔 Notifications on' : p === 'denied' ? '🔕 Notifications blocked' : '🔔 Enable notifications';
+  b.title = p === 'denied' ? 'Allow notifications for this page in your browser site settings' : '';
+}
+function askNotify() {
+  if (notifSupported() && Notification.permission === 'default') {
+    try { Notification.requestPermission().then(updateNotifBtn); } catch {}
+  }
+}
+function notify(title, body) {
+  if (!notifSupported() || Notification.permission !== 'granted') return;
+  try {
+    const n = new Notification(title, { body, tag: 'study-loop', renotify: true, requireInteraction: S.alarmMode === 'loop' });
+    n.onclick = () => { window.focus(); n.close(); };
+  } catch { /* some mobile browsers only allow service-worker notifications */ }
+}
+
+/* =========================================================
+   Timer engine (timestamp based — immune to background drift)
+   ========================================================= */
+let pendingStart = false;
+
+function showBanner(text, btnLabel, startAfter) {
+  els.alarmText.textContent = text;
+  els.dismissBtn.textContent = btnLabel;
+  pendingStart = startAfter;
+  els.banner.hidden = false;
+}
+function hideBanner() { els.banner.hidden = true; pendingStart = false; }
+function dismiss() {
+  const go = pendingStart;
+  stopAlarm();
+  hideBanner();
+  if (go) start(); else render();
+}
+
+function start() {
+  if (!S.blocks.length) return;
+  ensureAudio();
+  askNotify();
+  if (ringing) stopAlarm();
+  hideBanner();
+  T.complete = false;
+  const b = cur();
+  if (T.remaining <= 0) T.remaining = b.dur * 1000;
+  T.endAt = Date.now() + T.remaining;
+  T.running = true;
+  save(); render();
+}
+function pause() {
+  T.remaining = liveRemaining();
+  T.running = false;
+  save(); render();
+}
+const toggle = () => (T.running ? pause() : start());
+
+function resetBlock() {
+  const b = cur();
+  if (!b) return;
+  T.remaining = b.dur * 1000;
+  T.complete = false;
+  if (T.running) T.endAt = Date.now() + T.remaining;
+  save(); render();
+}
+function resetLoop() {
+  stopAlarm(); hideBanner();
+  T.running = false; T.cycle = 1; T.complete = false;
+  if (S.blocks.length) { T.currentId = S.blocks[0].id; T.remaining = S.blocks[0].dur * 1000; }
+  save(); render();
+}
+
+// Move to the next block. Returns {ended:true} at the end of a non-looping sequence.
+function advance() {
+  if (!S.blocks.length) return { ended: true };
+  let n = idx() + 1;
+  if (n >= S.blocks.length) {
+    if (!S.loop) return { ended: true };
+    n = 0; T.cycle++;
+  }
+  T.currentId = S.blocks[n].id;
+  T.remaining = S.blocks[n].dur * 1000;
+  return { next: S.blocks[n] };
+}
+
+function endSequence(withAlarm, finished) {
+  T.running = false; T.complete = true; T.cycle = 1;
+  if (S.blocks.length) { T.currentId = S.blocks[0].id; T.remaining = S.blocks[0].dur * 1000; }
+  if (withAlarm) {
+    playAlarm();
+    notify('Pomodoro loop complete 🎉', finished ? `"${finished.label}" was the final block. Great work!` : 'Great work!');
+    showBanner('Sequence complete — great work! 🎉', 'Dismiss', false);
+  } else {
+    toast('Sequence complete 🎉');
+  }
+  save(); render();
+}
+
+function skip() {
+  if (!S.blocks.length) return;
+  stopAlarm(); hideBanner();
+  const wasRunning = T.running;
+  T.running = false;
+  const r = advance();
+  if (r.ended) { endSequence(false); return; }
+  if (wasRunning) start(); else { save(); render(); }
+}
+
+function onBlockEnd() {
+  const finished = cur();
+  const prevEnd = T.endAt;
+  const now = Date.now();
+  const r = advance();
+  if (r.ended) { endSequence(true, finished); return; }
+  const next = r.next;
+
+  playAlarm();
+  notify(`${finished.label} complete`, `Up next: ${next.label} (${fmtShort(next.dur)})`);
+
+  if (S.autoStart && S.alarmMode === 'once') {
+    // Chain from the exact previous end time so no time is lost,
+    // and catch up silently if the device slept through several blocks.
+    T.endAt = prevEnd + next.dur * 1000;
+    T.running = true;
+    let guard = 0;
+    while (T.endAt <= now && guard++ < 10000) {
+      const r2 = advance();
+      if (r2.ended) { endSequence(false); return; }
+      T.endAt += r2.next.dur * 1000;
+    }
+    toast(`${finished.label} done → ${cur().label}`);
+  } else {
+    T.running = false;
+    showBanner(`${finished.label} complete · up next: ${next.label}`,
+      S.autoStart ? 'Dismiss & Start Next' : 'Dismiss', S.autoStart);
+  }
+  save(); render();
+}
+
+function tick() {
+  if (T.running && Date.now() >= T.endAt) onBlockEnd();
+  render();
+}
+
+/* =========================================================
+   Rendering — timer
+   ========================================================= */
+let lastBtnState = '', lastCurrentMarked = null;
+
+function render() {
+  const b = cur();
+  const has = !!b;
+  const i = idx();
+  const rem = liveRemaining();
+  const mode = has ? b.type : 'focus';
+
+  if (document.body.dataset.mode !== mode) { document.body.dataset.mode = mode; applyTheme(); }
+
+  els.modePill.textContent = mode === 'break' ? 'Break' : 'Focus';
+  els.blockName.textContent = has ? (b.label || 'Untitled') : 'No blocks';
+  els.clock.textContent = has ? fmt(rem / 1000) : '00:00:00';
+  els.clock.classList.toggle('paused', has && !T.running);
+  els.blockMeta.textContent = has
+    ? (T.complete ? 'Sequence complete' : `Block ${i + 1} of ${S.blocks.length}${S.loop ? ` · Cycle ${T.cycle}` : ''}`)
+    : 'Add a block to begin';
+
+  const progress = has ? Math.min(1, Math.max(0, 1 - rem / (b.dur * 1000))) : 0;
+  els.prog.style.strokeDashoffset = RING_C * (1 - progress);
+
+  // Up next
+  let next = null;
+  if (has) next = S.blocks[i + 1] || (S.loop ? S.blocks[0] : null);
+  els.upNext.textContent = next ? next.label : (has ? 'End of sequence' : '—');
+  els.upNextDur.textContent = next ? `${fmtShort(next.dur)} · ${next.type === 'break' ? 'Break' : 'Focus'}` : '';
+
+  // Total remaining in the sequence (this cycle)
+  let rest = 0, cycleTotal = 0, before = 0;
+  S.blocks.forEach((x, j) => { cycleTotal += x.dur; if (j > i) rest += x.dur; if (j < i) before += x.dur; });
+  const totalSec = has ? rem / 1000 + rest : 0;
+  els.totalLabel.textContent = S.loop ? 'Cycle remaining' : 'Total remaining';
+  els.totalRem.textContent = has ? fmt(totalSec) : '—';
+  if (has && T.running) {
+    const end = new Date(Date.now() + totalSec * 1000);
+    els.endsAt.textContent = `${S.loop ? 'Cycle ends' : 'Ends'} at ${end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  } else {
+    els.endsAt.textContent = has ? (T.complete ? 'Done' : 'Paused') : '';
+  }
+  const loopProg = has && cycleTotal ? (before + (b.dur - rem / 1000)) / cycleTotal : 0;
+  els.loopBar.style.width = (Math.min(1, Math.max(0, loopProg)) * 100).toFixed(2) + '%';
+
+  // Start / pause button
+  const state = !has ? 'none' : T.running ? 'pause' : T.complete ? 'restart' : rem < b.dur * 1000 ? 'resume' : 'start';
+  if (state !== lastBtnState) {
+    lastBtnState = state;
+    const play = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4a1 1 0 0 0 1.5.86l11.2-7.2a1 1 0 0 0 0-1.72L8.5 3.94A1 1 0 0 0 7 4.8z"/></svg>';
+    const pauseIco = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/></svg>';
+    const labels = { none: 'Start', pause: 'Pause', restart: 'Restart loop', resume: 'Resume', start: 'Start' };
+    els.startBtn.innerHTML = (state === 'pause' ? pauseIco : play) + labels[state];
+  }
+  els.startBtn.disabled = els.resetBlockBtn.disabled = els.skipBtn.disabled = els.resetLoopBtn.disabled = !has;
+
+  // Tab title
+  if (!has) document.title = 'Pomodoro Timer';
+  else if (!els.banner.hidden) document.title = `🔔 ${els.alarmText.textContent}`;
+  else if (T.running) document.title = `${fmt(rem / 1000)} - ${b.label || 'Untitled'}`;
+  else document.title = `⏸ ${fmt(rem / 1000)} - ${b.label || 'Untitled'}`;
+
+  // Highlight current block in the builder
+  if (lastCurrentMarked !== T.currentId) markCurrent();
+}
+
+function markCurrent() {
+  lastCurrentMarked = T.currentId;
+  $$('.blk', els.list).forEach(li => li.classList.toggle('current', li.dataset.id === T.currentId));
+}
+
+/* =========================================================
+   Rendering — sequence builder
+   ========================================================= */
+function renderList() {
+  if (!S.blocks.length) {
+    els.list.innerHTML = '<li class="empty">No blocks yet — add one or load a preset.</li>';
+  } else {
+    els.list.innerHTML = S.blocks.map((b, i) => {
+      const h = Math.floor(b.dur / 3600), m = Math.floor(b.dur % 3600 / 60), s = b.dur % 60;
+      return `<li class="blk ${b.type}" data-id="${b.id}" draggable="false">
+        <span class="grip" title="Drag to reorder" aria-hidden="true">⠿</span>
+        <div class="blk-main">
+          <div class="blk-top">
+            <input class="lbl" data-f="label" value="${esc(b.label)}" maxlength="40" aria-label="Block ${i + 1} label">
+            <select data-f="type" aria-label="Block ${i + 1} type">
+              <option value="focus"${b.type === 'focus' ? ' selected' : ''}>Focus</option>
+              <option value="break"${b.type === 'break' ? ' selected' : ''}>Break</option>
+            </select>
+          </div>
+          <div class="dur">
+            <label><input type="number" inputmode="numeric" min="0" max="99" data-f="h" value="${h}" aria-label="Hours">h</label>
+            <label><input type="number" inputmode="numeric" min="0" max="59" data-f="m" value="${m}" aria-label="Minutes">m</label>
+            <label><input type="number" inputmode="numeric" min="0" max="59" data-f="s" value="${s}" aria-label="Seconds">s</label>
+          </div>
+        </div>
+        <div class="blk-act">
+          <button type="button" data-a="up" title="Move up" aria-label="Move up"${i === 0 ? ' disabled' : ''}>▲</button>
+          <button type="button" data-a="dup" title="Duplicate" aria-label="Duplicate">⧉</button>
+          <button type="button" data-a="down" title="Move down" aria-label="Move down"${i === S.blocks.length - 1 ? ' disabled' : ''}>▼</button>
+          <button type="button" data-a="del" class="del" title="Delete" aria-label="Delete">✕</button>
+        </div>
+      </li>`;
+    }).join('');
+  }
+  updateSeqTotal();
+  markCurrent();
+}
+function updateSeqTotal() {
+  const total = S.blocks.reduce((a, b) => a + b.dur, 0);
+  const focus = S.blocks.filter(b => b.type === 'focus').reduce((a, b) => a + b.dur, 0);
+  els.seqTotal.textContent = S.blocks.length
+    ? `${S.blocks.length} blocks · ${fmtShort(total)} (${fmtShort(focus)} focus)` : '';
+}
+
+function structureChanged() {
+  idx();
+  if (!S.blocks.length) { T.running = false; T.currentId = null; T.remaining = 0; }
+  renderList(); save(); render();
+}
+
+const findBlock = li => S.blocks.find(b => b.id === li.dataset.id);
+
+// Label typing
+els.list.addEventListener('input', e => {
+  const li = e.target.closest('li[data-id]');
+  if (!li || e.target.dataset.f !== 'label') return;
+  findBlock(li).label = e.target.value;
+  saveSoon(); render();
+});
+
+// Type and duration changes
+els.list.addEventListener('change', e => {
+  const li = e.target.closest('li[data-id]');
+  if (!li) return;
+  const b = findBlock(li);
+  const f = e.target.dataset.f;
+
+  if (f === 'label') {
+    if (!e.target.value.trim()) { b.label = 'Untitled'; e.target.value = b.label; }
+  } else if (f === 'type') {
+    b.type = e.target.value === 'break' ? 'break' : 'focus';
+    li.classList.toggle('break', b.type === 'break');
+    li.classList.toggle('focus', b.type === 'focus');
+  } else if (['h', 'm', 's'].includes(f)) {
+    const get = (k, max) => {
+      const inp = li.querySelector(`[data-f="${k}"]`);
+      const v = Math.min(max, Math.max(0, Math.floor(Number(inp.value) || 0)));
+      inp.value = v;
+      return v;
+    };
+    const h = get('h', 99), m = get('m', 59), s = get('s', 59);
+    const newDur = h * 3600 + m * 60 + s;
+    const oldDur = b.dur;
+    const durBox = li.querySelector('.dur');
+    if (newDur < 1) {
+      // Allow a transient 0 while the user is mid-edit; just don't apply it
+      durBox.classList.add('invalid');
+      toast('A block must be at least 1 second long');
+      return;
+    }
+    durBox.classList.remove('invalid');
+    b.dur = newDur;
+    if (b.id === T.currentId) {
+      // Keep the time already spent on the current block
+      const elapsed = oldDur * 1000 - liveRemaining();
+      const left = Math.max(0, newDur * 1000 - elapsed);
+      if (T.running) T.endAt = Date.now() + left;
+      else T.remaining = left > 0 ? left : newDur * 1000;
+    }
+    updateSeqTotal();
+  }
+  save(); render();
+});
+
+// Row buttons
+els.list.addEventListener('click', e => {
+  const btn = e.target.closest('button[data-a]');
+  if (!btn) return;
+  const li = btn.closest('li[data-id]');
+  const i = S.blocks.findIndex(b => b.id === li.dataset.id);
+  const a = btn.dataset.a;
+  if (a === 'up' && i > 0) [S.blocks[i - 1], S.blocks[i]] = [S.blocks[i], S.blocks[i - 1]];
+  else if (a === 'down' && i < S.blocks.length - 1) [S.blocks[i + 1], S.blocks[i]] = [S.blocks[i], S.blocks[i + 1]];
+  else if (a === 'dup') S.blocks.splice(i + 1, 0, { ...S.blocks[i], id: uid() });
+  else if (a === 'del') {
+    const wasCurrent = S.blocks[i].id === T.currentId;
+    S.blocks.splice(i, 1);
+    if (wasCurrent && S.blocks.length) {
+      const n = Math.min(i, S.blocks.length - 1);
+      T.currentId = S.blocks[n].id;
+      T.remaining = S.blocks[n].dur * 1000;
+      if (T.running) T.endAt = Date.now() + T.remaining;
+    }
+  }
+  structureChanged();
+});
+
+// Drag & drop reordering (via the grip handle)
+let dragId = null;
+els.list.addEventListener('pointerdown', e => {
+  const grip = e.target.closest('.grip');
+  if (grip) grip.closest('li').draggable = true;
+});
+els.list.addEventListener('dragstart', e => {
+  const li = e.target.closest('li[data-id]');
+  if (!li) return;
+  dragId = li.dataset.id;
+  li.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', dragId); } catch {}
+});
+els.list.addEventListener('dragover', e => {
+  if (!dragId) return;
+  e.preventDefault();
+  const li = e.target.closest('li[data-id]');
+  $$('.drop-before, .drop-after', els.list).forEach(x => x.classList.remove('drop-before', 'drop-after'));
+  if (!li || li.dataset.id === dragId) return;
+  const r = li.getBoundingClientRect();
+  li.classList.add(e.clientY < r.top + r.height / 2 ? 'drop-before' : 'drop-after');
+});
+els.list.addEventListener('drop', e => {
+  e.preventDefault();
+  const target = $('.drop-before, .drop-after', els.list);
+  if (dragId && target) {
+    const after = target.classList.contains('drop-after');
+    const from = S.blocks.findIndex(b => b.id === dragId);
+    const [moved] = S.blocks.splice(from, 1);
+    let to = S.blocks.findIndex(b => b.id === target.dataset.id);
+    if (after) to++;
+    S.blocks.splice(to, 0, moved);
+  }
+  dragId = null;
+  structureChanged();
+});
+els.list.addEventListener('dragend', () => {
+  dragId = null;
+  $$('.blk', els.list).forEach(li => { li.draggable = false; li.classList.remove('dragging', 'drop-before', 'drop-after'); });
+});
+
+// Add blocks
+function addBlock(type) {
+  const n = S.blocks.filter(b => b.type === type).length + 1;
+  S.blocks.push(type === 'focus' ? mk(`Focus Block ${n}`, 'focus', 0, 25) : mk('Break', 'break', 0, 5));
+  structureChanged();
+  const last = els.list.lastElementChild;
+  if (last) { last.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); last.querySelector('.lbl').select(); }
+}
+$('#addFocus').addEventListener('click', () => addBlock('focus'));
+$('#addBreak').addEventListener('click', () => addBlock('break'));
+
+// Presets
+$$('[data-preset]').forEach(btn => btn.addEventListener('click', () => {
+  if (S.blocks.length && !confirm(`Replace your current sequence with "${btn.textContent}"?`)) return;
+  S.blocks = PRESETS[btn.dataset.preset]();
+  renderList();
+  resetLoop();
+  toast(`Loaded ${btn.textContent}`);
+}));
+
+/* =========================================================
+   Settings bindings
+   ========================================================= */
+function syncSettingsUI() {
+  els.loopToggle.checked = S.loop;
+  els.autoToggle.checked = S.autoStart;
+  els.volume.value = S.volume;
+  els.volOut.textContent = Math.round(S.volume * 100) + '%';
+  $$('input[name=alarmMode]').forEach(r => (r.checked = r.value === S.alarmMode));
+  $$('input[name=focusColor]').forEach(r => (r.checked = r.value === S.focusColor));
+  $$('input[name=breakColor]').forEach(r => (r.checked = r.value === S.breakColor));
+  renderAudioUI();
+}
+function renderAudioUI() {
+  els.soundCustom.disabled = !customURL;
+  if (!customURL && S.sound === 'custom') S.sound = 'chime';
+  $$('input[name=sound]').forEach(r => (r.checked = r.value === S.sound));
+  els.fileName.textContent = customURL ? (S.customName || 'Custom ringtone') : 'No file chosen';
+  els.fileName.title = els.fileName.textContent;
+  els.clearFile.hidden = !customURL;
+}
+
+els.loopToggle.addEventListener('change', () => { S.loop = els.loopToggle.checked; save(); render(); });
+els.autoToggle.addEventListener('change', () => { S.autoStart = els.autoToggle.checked; save(); });
+els.volume.addEventListener('input', () => {
+  S.volume = Number(els.volume.value);
+  els.volOut.textContent = Math.round(S.volume * 100) + '%';
+  if (master) master.gain.value = S.volume;
+  customAudio.volume = S.volume;
+  saveSoon();
+});
+$$('input[name=alarmMode]').forEach(r => r.addEventListener('change', () => { S.alarmMode = r.value; save(); }));
+$$('input[name=sound]').forEach(r => r.addEventListener('change', () => { S.sound = r.value; save(); }));
+$$('input[name=focusColor]').forEach(r => r.addEventListener('change', () => { S.focusColor = r.value; applyTheme(); save(); }));
+$$('input[name=breakColor]').forEach(r => r.addEventListener('change', () => { S.breakColor = r.value; applyTheme(); save(); }));
+
+els.testBtn.addEventListener('click', () => {
+  if (ringing) { stopAlarm(); return; }
+  testing = true;
+  playAlarm(false);
+});
+
+els.fileInput.addEventListener('change', async () => {
+  const f = els.fileInput.files && els.fileInput.files[0];
+  els.fileInput.value = '';
+  if (!f) return;
+  if (!(f.type || '').startsWith('audio/') && !/\.(mp3|wav|ogg|oga|m4a|aac|flac|webm|opus)$/i.test(f.name)) {
+    toast('That doesn’t look like an audio file');
+    return;
+  }
+  setCustomBlob(f);
+  S.sound = 'custom';
+  S.customName = f.name;
+  try { await idbPut('ringtone', { blob: f, name: f.name }); toast('Custom ringtone saved'); }
+  catch { toast('Ringtone loaded for this session (browser storage unavailable)'); }
+  save(); renderAudioUI();
+});
+els.clearFile.addEventListener('click', async () => {
+  stopAlarm();
+  if (customURL) URL.revokeObjectURL(customURL);
+  customURL = null;
+  customAudio.removeAttribute('src');
+  S.sound = 'chime'; S.customName = '';
+  try { await idbDel('ringtone'); } catch {}
+  save(); renderAudioUI();
+});
+
+els.notifBtn.addEventListener('click', askNotify);
+
+/* =========================================================
+   Controls & keyboard
+   ========================================================= */
+els.startBtn.addEventListener('click', toggle);
+els.resetBlockBtn.addEventListener('click', resetBlock);
+els.skipBtn.addEventListener('click', skip);
+els.resetLoopBtn.addEventListener('click', resetLoop);
+els.dismissBtn.addEventListener('click', dismiss);
+
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, select, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const bannerOpen = !els.banner.hidden;
+  if (e.code === 'Space') {
+    if (e.target.closest('button')) return; // let the focused button handle it
+    e.preventDefault();
+    bannerOpen ? dismiss() : toggle();
+  } else if (e.key === 'n' || e.key === 'N') skip();
+  else if (e.key === 'r' || e.key === 'R') resetBlock();
+  else if (e.key === 'Escape') { if (bannerOpen) dismiss(); else if (ringing) stopAlarm(); }
+});
+
+/* =========================================================
+   Boot
+   ========================================================= */
+applyTheme();
+syncSettingsUI();
+renderList();
+updateNotifBtn();
+render();
+
+(async () => {
+  try {
+    const r = await idbGet('ringtone');
+    if (r && r.blob) { setCustomBlob(r.blob); if (!S.customName) S.customName = r.name || ''; }
+  } catch { /* IndexedDB unavailable */ }
+  renderAudioUI();
+})();
+
+setInterval(tick, 200);
+document.addEventListener('visibilitychange', () => { tick(); if (document.hidden) save(); });
+window.addEventListener('pagehide', save);
+window.addEventListener('beforeunload', save);
+setInterval(() => { if (T.running) save(); }, 5000);
+})();
+</script>
+</body>
+</html>
